@@ -75,11 +75,25 @@ flowchart TD
         A4["🔍 Executive Ad-Hoc SQL Queries"]
     end
 
-    S1 -->|Multi-threaded Upload| GCS
-    GCS -->|BigQuery Load / Beam Pipeline| B
-    B -->|dbt run (Silver Models)| SD & SF
-    SD & SF -->|dbt run (Gold Marts)| G1 & G2 & G3 & G4 & G5
-    G1 & G2 & G3 & G4 & G5 --> Analytics
+    S1 -->|"Multi-threaded Upload"| GCS
+    GCS -->|"BigQuery Load / Beam Pipeline"| B
+    B -->|"dbt run (Silver)"| SD
+    B -->|"dbt run (Silver)"| SF
+    SD --> G1
+    SD --> G2
+    SD --> G3
+    SD --> G4
+    SD --> G5
+    SF --> G1
+    SF --> G2
+    SF --> G3
+    SF --> G4
+    SF --> G5
+    G1 --> A1
+    G2 --> A2
+    G3 --> A3
+    G4 --> A4
+    G5 --> A2
 ```
 
 ### Why Choose This Stack?
@@ -196,9 +210,13 @@ flowchart LR
     end
 
     %% Bronze to Silver
-    BCust & BGeo --> SCust
-    BProd & BSub & BCat --> SProd
-    BRes & BGeo --> SRes
+    BCust --> SCust
+    BGeo --> SCust
+    BProd --> SProd
+    BSub --> SProd
+    BCat --> SProd
+    BRes --> SRes
+    BGeo --> SRes
     BEmp --> SEmp
     BDate --> SDate
     BTerr --> STerr
@@ -210,11 +228,28 @@ flowchart LR
     BQuota --> SQuota
 
     %% Silver to Gold
-    SIntSales & SResSales & SCust & SProd & SDate & STerr --> GMart1
-    SIntSales & SCust & SDate --> GMart2
-    SInv & SProd & SDate --> GMart3
-    SResSales & SQuota & SEmp & SDate --> GMart4
-    SFin & SDate --> GMart5
+    SIntSales --> GMart1
+    SResSales --> GMart1
+    SCust --> GMart1
+    SProd --> GMart1
+    SDate --> GMart1
+    STerr --> GMart1
+
+    SIntSales --> GMart2
+    SCust --> GMart2
+    SDate --> GMart2
+
+    SInv --> GMart3
+    SProd --> GMart3
+    SDate --> GMart3
+
+    SResSales --> GMart4
+    SQuota --> GMart4
+    SEmp --> GMart4
+    SDate --> GMart4
+
+    SFin --> GMart5
+    SDate --> GMart5
 ```
 
 ---
@@ -532,10 +567,14 @@ flowchart TD
         O4["fact_product_inventory\n(Partitioned: movement_date MONTH | Clustered: product_key)"]
     end
 
-    B1 --> T1 --> O1
-    B2 --> T2 --> O2
-    B3 --> T3 --> O3
-    B4 --> T4 --> O4
+    B1 --> T1
+    T1 --> O1
+    B2 --> T2
+    T2 --> O2
+    B3 --> T3
+    T3 --> O3
+    B4 --> T4
+    T4 --> O4
 ```
 
 ### 10.1 BigQuery Optimization Strategies
@@ -585,11 +624,27 @@ flowchart TD
         M5["💰 mart_finance_pnl_summary\n• 39,409 General Ledger Postings\n• Actual vs Budget Variance by Account/Dept"]
     end
 
-    SF1 & SF2 & SD1 & SD2 & SD4 --> M1
-    SF1 & SD1 & SD4 --> M2
-    SF3 & SD2 & SD4 --> M3
-    SF2 & SF4 & SD3 & SD4 --> M4
-    SF5 & SD4 --> M5
+    SF1 --> M1
+    SF2 --> M1
+    SD1 --> M1
+    SD2 --> M1
+    SD4 --> M1
+
+    SF1 --> M2
+    SD1 --> M2
+    SD4 --> M2
+
+    SF3 --> M3
+    SD2 --> M3
+    SD4 --> M3
+
+    SF2 --> M4
+    SF4 --> M4
+    SD3 --> M4
+    SD4 --> M4
+
+    SF5 --> M5
+    SD4 --> M5
 ```
 
 ### Mart 1: Executive Commercial Overview (`mart_sales_executive_overview`)
