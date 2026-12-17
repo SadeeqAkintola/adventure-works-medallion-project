@@ -46,25 +46,25 @@ flowchart TD
     end
 
     subgraph Storage["2. Cloud Storage Landing Zone"]
-        GCS["Google Cloud Storage Bucket (europe-west2)\n`gs://{project}-adventureworks-raw-london/`\n`└── raw/adventureworks/*.csv`"]
+        GCS["Google Cloud Storage Bucket (europe-west2)\ngs://{project}-adventureworks-raw-london/\n└── raw/adventureworks/*.csv"]
     end
 
     subgraph BigQuery["3. BigQuery Medallion Lakehouse (europe-west2)"]
-        subgraph Bronze["🥉 Bronze Layer (`adventureworks_bronze`)"]
-            B["26 Raw Ingestion Tables\n• Exact 1:1 Schema from Source\n• Preserved Raw Strings & Nulls\n• Metadata: `_ingested_at` (TIMESTAMP)\n• Metadata: `_source_file` (URI)\n• Metadata: `_raw_row_id` (UUID)"]
+        subgraph Bronze["🥉 Bronze Layer (adventureworks_bronze)"]
+            B["26 Raw Ingestion Tables\n• Exact 1:1 Schema from Source\n• Preserved Raw Strings & Nulls\n• Metadata: _ingested_at (TIMESTAMP)\n• Metadata: _source_file (URI)\n• Metadata: _raw_row_id (UUID)"]
         end
 
-        subgraph Silver["🥈 Silver Layer (`adventureworks_silver`)"]
-            SD["Conformed Dimensions (7 Models)\n• `dim_customers`, `dim_products`, `dim_resellers`\n• `dim_employees`, `dim_dates`, `dim_promotions`\n• `dim_sales_territories`\n• Strict Types (DATE, NUMERIC, INT64, BOOL)\n• Surrogate Key Standardization"]
-            SF["Cleaned & Enriched Facts (5 Models)\n• `fact_internet_sales`, `fact_reseller_sales`\n• `fact_product_inventory`, `fact_finance_ledger`\n• `fact_sales_quota`\n• Partitioned on Order/Movement Date (MONTH)\n• Clustered on Foreign Keys"]
+        subgraph Silver["🥈 Silver Layer (adventureworks_silver)"]
+            SD["Conformed Dimensions (7 Models)\n• dim_customers, dim_products, dim_resellers\n• dim_employees, dim_dates, dim_promotions\n• dim_sales_territories\n• Strict Types (DATE, NUMERIC, INT64, BOOL)\n• Surrogate Key Standardization"]
+            SF["Cleaned & Enriched Facts (5 Models)\n• fact_internet_sales, fact_reseller_sales\n• fact_product_inventory, fact_finance_ledger\n• fact_sales_quota\n• Partitioned on Order/Movement Date (MONTH)\n• Clustered on Foreign Keys"]
         end
 
-        subgraph Gold["🥇 Gold Layer (`adventureworks_gold`)"]
-            G1["📊 `mart_sales_executive_overview`\n(Omni-channel sales, revenue, gross profit, margins, AOV)"]
-            G2["👥 `mart_customer_360_rfm`\n(RFM segmentation, customer lifetime value, income tiers)"]
-            G3["📦 `mart_inventory_supply_chain`\n(Valuation, stockout risk alerts, reorder triggers)"]
-            G4["💼 `mart_sales_rep_quota_performance`\n(Attainment %, commission brackets, variance)"]
-            G5["💰 `mart_finance_pnl_summary`\n(P&L General Ledger statement, Actual vs Budget)"]
+        subgraph Gold["🥇 Gold Layer (adventureworks_gold)"]
+            G1["📊 mart_sales_executive_overview\n(Omni-channel sales, revenue, gross profit, margins, AOV)"]
+            G2["👥 mart_customer_360_rfm\n(RFM segmentation, customer lifetime value, income tiers)"]
+            G3["📦 mart_inventory_supply_chain\n(Valuation, stockout risk alerts, reorder triggers)"]
+            G4["💼 mart_sales_rep_quota_performance\n(Attainment %, commission brackets, variance)"]
+            G5["💰 mart_finance_pnl_summary\n(P&L General Ledger statement, Actual vs Budget)"]
         end
     end
 
@@ -102,47 +102,47 @@ sequenceDiagram
     actor Dev as Data Engineer (You)
     participant Local as Local Workstation / Python 3.12
     participant GCS as Google Cloud Storage (Bucket)
-    participant BQ_Bronze as BigQuery Bronze (`adventureworks_bronze`)
+    participant BQ_Bronze as BigQuery Bronze (adventureworks_bronze)
     participant dbt as dbt-bigquery Engine
-    participant BQ_Silver as BigQuery Silver (`adventureworks_silver`)
-    participant BQ_Gold as BigQuery Gold (`adventureworks_gold`)
+    participant BQ_Silver as BigQuery Silver (adventureworks_silver)
+    participant BQ_Gold as BigQuery Gold (adventureworks_gold)
     participant CI as GitHub Actions CI/CD
 
     Note over Dev, Local: Phase 0: Setup & Authentication
-    Dev->>Local: Run `gcloud auth application-default login`
-    Dev->>Local: Install dependencies (`pip install -r requirements.txt`)
+    Dev->>Local: Run gcloud auth application-default login
+    Dev->>Local: Install dependencies (pip install -r requirements.txt)
 
     Note over Dev, GCS: Phase 1: Infrastructure & Raw Upload
-    Dev->>Local: Run `scripts/01_setup_gcp_resources.py`
-    Local->>GCS: Create bucket `gs://{project}-adventureworks-raw-london`
+    Dev->>Local: Run scripts/01_setup_gcp_resources.py
+    Local->>GCS: Create bucket gs://{project}-adventureworks-raw-london
     Local->>BQ_Bronze: Create BigQuery datasets (Bronze, Silver, Gold in europe-west2)
-    Dev->>Local: Run `scripts/02_upload_raw_to_gcs.py`
+    Dev->>Local: Run scripts/02_upload_raw_to_gcs.py
     Local->>GCS: Upload 30 CSV files in parallel (8 threads)
 
     Note over Local, BQ_Bronze: Phase 2: Bronze Ingestion & Cleansing
-    Dev->>Local: Run `scripts/load_bronze_tables.py`
+    Dev->>Local: Run scripts/load_bronze_tables.py
     Local->>BQ_Bronze: Parse pipe delimiters (|), load raw tables
-    Dev->>Local: Run `scripts/clean_and_load_remaining.py`
+    Dev->>Local: Run scripts/clean_and_load_remaining.py
     Local->>BQ_Bronze: Sanitize binary null bytes (0x00) for DimProduct & DimEmployee
     Local->>BQ_Bronze: Inject audit columns (_ingested_at, _source_file, _raw_row_id)
 
     Note over Local, BQ_Silver: Phase 3: Silver Conformed Transformations
-    Dev->>dbt: Run `dbt run --select silver`
+    Dev->>dbt: Run dbt run --select silver
     dbt->>BQ_Bronze: Read raw Bronze tables
     dbt->>BQ_Silver: Cast strict types, resolve surrogate keys
     dbt->>BQ_Silver: Create 7 Conformed Dimensions & 5 Partitioned/Clustered Facts
 
     Note over Local, BQ_Gold: Phase 4: Gold Business Marts & Testing
-    Dev->>dbt: Run `dbt run --select gold`
+    Dev->>dbt: Run dbt run --select gold
     dbt->>BQ_Silver: Join dimensions & aggregate facts
     dbt->>BQ_Gold: Build 5 Persona Analytical Marts (Executive, RFM, Inventory, Sales, Finance)
-    Dev->>dbt: Run `dbt test`
+    Dev->>dbt: Run dbt test
     dbt->>BQ_Silver: Assert uniqueness, non-null, referential integrity (19 tests PASS)
 
     Note over Local, CI: Phase 5: Verification & Production CI
-    Dev->>Local: Run `scripts/validate_medallion.py`
+    Dev->>Local: Run scripts/validate_medallion.py
     Local-->>Dev: Print Lakehouse Row Reconciliation Report
-    Dev->>CI: Push to GitHub (`git push origin main`)
+    Dev->>CI: Push to GitHub (git push origin main)
     CI->>CI: Run automated dbt parsing & schema validation
 ```
 
@@ -154,7 +154,7 @@ This diagram shows how raw source tables are parsed into Bronze, cleaned into Si
 
 ```mermaid
 flowchart LR
-    subgraph Bronze_Sources["Bronze Tables (`adventureworks_bronze`)"]
+    subgraph Bronze_Sources["Bronze Tables (adventureworks_bronze)"]
         BCust["DimCustomer (18.5k)"]
         BGeo["DimGeography (655)"]
         BProd["DimProduct (606)"]
@@ -172,7 +172,7 @@ flowchart LR
         BQuota["FactSalesQuota (163)"]
     end
 
-    subgraph Silver_Models["Silver Models (`adventureworks_silver`)"]
+    subgraph Silver_Models["Silver Models (adventureworks_silver)"]
         SCust["dim_customers\n(Income tiers, geocoding)"]
         SProd["dim_products\n(Categories, margins)"]
         SRes["dim_resellers\n(Business types)"]
@@ -187,7 +187,7 @@ flowchart LR
         SQuota["fact_sales_quota\n(Clustered)"]
     end
 
-    subgraph Gold_Marts["Gold Analytical Marts (`adventureworks_gold`)"]
+    subgraph Gold_Marts["Gold Analytical Marts (adventureworks_gold)"]
         GMart1["📊 mart_sales_executive_overview\n(Omni-channel 121.3k rows)"]
         GMart2["👥 mart_customer_360_rfm\n(18.5k RFM profiles)"]
         GMart3["📦 mart_inventory_supply_chain\n(776.3k valuation records)"]
@@ -327,12 +327,12 @@ export GCP_LOCATION="europe-west2"
 ### What Happens During Step 1:
 ```mermaid
 flowchart LR
-    A["Dev Terminal\n`scripts/01_setup_gcp_resources.py`"] --> B["Google Cloud Storage API"]
+    A["Dev Terminal\nscripts/01_setup_gcp_resources.py"] --> B["Google Cloud Storage API"]
     A --> C["Google BigQuery API"]
-    B --> D["Bucket:\n`gs://{project}-adventureworks-raw-london`\n(Region: europe-west2)"]
-    C --> E["Dataset: `adventureworks_bronze`"]
-    C --> F["Dataset: `adventureworks_silver`"]
-    C --> G["Dataset: `adventureworks_gold`"]
+    B --> D["Bucket:\ngs://{project}-adventureworks-raw-london\n(Region: europe-west2)"]
+    C --> E["Dataset: adventureworks_bronze"]
+    C --> F["Dataset: adventureworks_silver"]
+    C --> G["Dataset: adventureworks_gold"]
 ```
 
 We provision our resources in the **London region (`europe-west2`)**:
@@ -372,8 +372,8 @@ Expected output:
 ### What Happens During Step 2:
 ```mermaid
 flowchart LR
-    A["Local DW Directory\n(30 `.csv` Files, ~250MB)"] --> B["Python Multi-threaded Uploader\n(`ThreadPoolExecutor` - 8 Workers)"]
-    B --> C["Cloud Storage Landing Zone\n`gs://{bucket}/raw/adventureworks/*.csv`"]
+    A["Local DW Directory\n(30 .csv Files, ~250MB)"] --> B["Python Multi-threaded Uploader\n(ThreadPoolExecutor - 8 Workers)"]
+    B --> C["Cloud Storage Landing Zone\ngs://{bucket}/raw/adventureworks/*.csv"]
 ```
 
 Before loading into BigQuery, all raw source files are uploaded to our Cloud Storage data lake landing zone.
@@ -402,7 +402,7 @@ gcloud storage ls gs://YOUR_PROJECT_ID-adventureworks-raw-london/raw/adventurewo
 ### What Happens During Step 3:
 ```mermaid
 flowchart TD
-    GCS["GCS Raw CSV Files (`|` pipe-delimited)"] --> Clean["Sanitizer Script\n(Strip binary 0x00 null bytes)"]
+    GCS["GCS Raw CSV Files (| pipe-delimited)"] --> Clean["Sanitizer Script\n(Strip binary 0x00 null bytes)"]
     Clean --> BQLoad["BigQuery Load Jobs\n(Native CSV Load / Dataflow Ingestion)"]
     BQLoad --> RawTable["Raw BigQuery Table\n(Full fidelity string columns)"]
     RawTable --> Enrich["Lineage Enrichment (SQL ALTER/UPDATE)"]
@@ -512,10 +512,10 @@ You should see: `All checks passed! Connection test: [OK connection ok]`.
 ```mermaid
 flowchart TD
     subgraph Bronze_In["Bronze Source Tables"]
-        B1["`DimCustomer`, `DimGeography`"]
-        B2["`DimProduct`, `DimProductSubcategory`, `DimProductCategory`"]
-        B3["`FactInternetSales`, `FactResellerSales`"]
-        B4["`FactProductInventory`, `FactFinance`"]
+        B1["DimCustomer, DimGeography"]
+        B2["DimProduct, DimProductSubcategory, DimProductCategory"]
+        B3["FactInternetSales, FactResellerSales"]
+        B4["FactProductInventory, FactFinance"]
     end
 
     subgraph Silver_Transform["dbt Silver Transformations"]
@@ -525,11 +525,11 @@ flowchart TD
         T4["Standardize Inventory Balances, Map GL Account Types"]
     end
 
-    subgraph Silver_Out["Optimized Silver Tables (`adventureworks_silver`)"]
-        O1["`dim_customers`\n(Clustered: geography, education, occupation)"]
-        O2["`dim_products`\n(Clustered: category, subcategory, product_line)"]
-        O3["`fact_internet_sales` / `fact_reseller_sales`\n(Partitioned: order_date MONTH | Clustered: foreign keys)"]
-        O4["`fact_product_inventory`\n(Partitioned: movement_date MONTH | Clustered: product_key)"]
+    subgraph Silver_Out["Optimized Silver Tables (adventureworks_silver)"]
+        O1["dim_customers\n(Clustered: geography, education, occupation)"]
+        O2["dim_products\n(Clustered: category, subcategory, product_line)"]
+        O3["fact_internet_sales / fact_reseller_sales\n(Partitioned: order_date MONTH | Clustered: foreign keys)"]
+        O4["fact_product_inventory\n(Partitioned: movement_date MONTH | Clustered: product_key)"]
     end
 
     B1 --> T1 --> O1
@@ -566,23 +566,23 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph Silver_Layer["Cleaned Silver Layer"]
-        SF1["`fact_internet_sales` (60.4k)"]
-        SF2["`fact_reseller_sales` (60.9k)"]
-        SF3["`fact_product_inventory` (776.3k)"]
-        SF4["`fact_sales_quota` (163)"]
-        SF5["`fact_finance_ledger` (39.4k)"]
-        SD1["`dim_customers` (18.5k)"]
-        SD2["`dim_products` (606)"]
-        SD3["`dim_employees` (296)"]
-        SD4["`dim_dates` (3.7k)"]
+        SF1["fact_internet_sales (60.4k)"]
+        SF2["fact_reseller_sales (60.9k)"]
+        SF3["fact_product_inventory (776.3k)"]
+        SF4["fact_sales_quota (163)"]
+        SF5["fact_finance_ledger (39.4k)"]
+        SD1["dim_customers (18.5k)"]
+        SD2["dim_products (606)"]
+        SD3["dim_employees (296)"]
+        SD4["dim_dates (3.7k)"]
     end
 
     subgraph Business_Marts["🥇 Persona-Driven Gold Data Marts"]
-        M1["📊 `mart_sales_executive_overview`\n• 121,253 Omni-Channel Rows\n• Unified B2C & B2B Sales\n• Revenue, Gross Profit, Margins, AOV"]
-        M2["👥 `mart_customer_360_rfm`\n• 18,484 Customer Profiles\n• Recency, Frequency, Monetary Scoring\n• Champions, Loyal, At-Risk Segments"]
-        M3["📦 `mart_inventory_supply_chain`\n• 776,286 Daily Inventory Snapshots\n• Valuation ($), Stockout Warning\n• Automated Reorder Trigger Flag"]
-        M4["💼 `mart_sales_rep_quota_performance`\n• 163 Sales Rep Quarterly Records\n• Quota Attainment %, Variance\n• Exceeded, On-Target, Below-Target Tiers"]
-        M5["💰 `mart_finance_pnl_summary`\n• 39,409 General Ledger Postings\n• Actual vs Budget Variance by Account/Dept"]
+        M1["📊 mart_sales_executive_overview\n• 121,253 Omni-Channel Rows\n• Unified B2C & B2B Sales\n• Revenue, Gross Profit, Margins, AOV"]
+        M2["👥 mart_customer_360_rfm\n• 18,484 Customer Profiles\n• Recency, Frequency, Monetary Scoring\n• Champions, Loyal, At-Risk Segments"]
+        M3["📦 mart_inventory_supply_chain\n• 776,286 Daily Inventory Snapshots\n• Valuation ($), Stockout Warning\n• Automated Reorder Trigger Flag"]
+        M4["💼 mart_sales_rep_quota_performance\n• 163 Sales Rep Quarterly Records\n• Quota Attainment %, Variance\n• Exceeded, On-Target, Below-Target Tiers"]
+        M5["💰 mart_finance_pnl_summary\n• 39,409 General Ledger Postings\n• Actual vs Budget Variance by Account/Dept"]
     end
 
     SF1 & SF2 & SD1 & SD2 & SD4 --> M1
