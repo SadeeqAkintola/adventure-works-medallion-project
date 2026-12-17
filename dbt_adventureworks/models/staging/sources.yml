@@ -2,9 +2,9 @@ version: 2
 
 sources:
   - name: bronze
-    database: idyllic-theater-agentic-ai
+    database: "{{ target.project }}"
     schema: adventureworks_bronze
-    description: "Raw fidelity ingestion layer loaded directly from AdventureWorksDW CSV files via Dataflow."
+    description: "Raw fidelity ingestion layer loaded directly from AdventureWorksDW CSV files."
     tables:
       - name: DimAccount
       - name: DimCurrency

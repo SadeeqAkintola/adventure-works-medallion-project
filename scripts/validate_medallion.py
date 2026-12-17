@@ -7,6 +7,7 @@ Verifies row counts and reconciliation across:
 - Gold (Business Marts)
 """
 
+import os
 import sys
 import argparse
 from google.cloud import bigquery
@@ -42,8 +43,9 @@ def validate_medallion(project_id: str):
     print("\n✅ Verification query completed.")
 
 if __name__ == "__main__":
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
     parser = argparse.ArgumentParser(description="Validate Medallion Lakehouse state.")
-    parser.add_argument("--project-id", default="idyllic-theater-agentic-ai", help="GCP Project ID")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
     args = parser.parse_args()
     
     validate_medallion(args.project_id)

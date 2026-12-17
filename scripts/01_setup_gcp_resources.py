@@ -8,11 +8,11 @@ Creates:
 - BigQuery Gold Dataset: adventureworks_gold
 """
 
+import os
 import sys
 import argparse
 from google.cloud import bigquery
 from google.cloud import storage
-from google.api_core.exceptions import Conflict, GoogleAPICallError
 
 def setup_resources(project_id: str, location: str = "europe-west2"):
     print(f"==================================================")
@@ -57,8 +57,9 @@ def setup_resources(project_id: str, location: str = "europe-west2"):
     print("\n✅ All GCP base infrastructure provisioned successfully!")
 
 if __name__ == "__main__":
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
     parser = argparse.ArgumentParser(description="Provision GCS & BigQuery datasets for AdventureWorks Medallion.")
-    parser.add_argument("--project-id", default="idyllic-theater-agentic-ai", help="GCP Project ID")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
     parser.add_argument("--location", default="europe-west2", help="GCP Location / Region (default: europe-west2)")
     args = parser.parse_args()
     

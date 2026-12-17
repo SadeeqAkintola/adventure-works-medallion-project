@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 """
-Step 3: Run Dataflow / Apache Beam Migration Pipeline
-Executes ingestion of all 28 AdventureWorksDW tables from GCS into BigQuery Bronze dataset.
+Step 3: Run Dataflow Batch Ingestion for all 28 tables from GCS -> BigQuery Bronze
+Location: europe-west2 (London)
 """
 
+import os
 import sys
 import subprocess
 import argparse
 from pathlib import Path
 
 def run_migration(project_id: str, bucket_name: str, region: str = "europe-west2", runner: str = "DirectRunner"):
-    print("==================================================")
-    print("Executing Dataflow Ingestion Pipeline")
-    print(f"Project ID: {project_id}")
-    print(f"Bucket: gs://{bucket_name}")
-    print(f"Region: {region}")
-    print(f"Runner: {runner}")
-    print("==================================================")
+    print(f"==================================================")
+    print(f"Launching Ingestion Pipeline ({runner})")
+    print(f"Project: {project_id} | Region: {region} | Bucket: gs://{bucket_name}")
+    print(f"==================================================")
     
     pipeline_script = Path(__file__).parent.parent / "dataflow" / "pipeline.py"
     
@@ -34,15 +32,18 @@ def run_migration(project_id: str, bucket_name: str, region: str = "europe-west2
     result = subprocess.run(cmd)
     
     if result.returncode == 0:
-        print("\n🎉 Dataflow Bronze ingestion completed successfully!")
+        print("\n🎉 Ingestion completed successfully!")
     else:
         print(f"\n❌ Migration failed with exit code: {result.returncode}")
         sys.exit(result.returncode)
 
 if __name__ == "__main__":
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
+    default_bucket = os.environ.get("GCS_BUCKET_NAME", f"{default_project}-adventureworks-raw-london")
+    
     parser = argparse.ArgumentParser(description="Run Dataflow Migration for AdventureWorksDW.")
-    parser.add_argument("--project-id", default="idyllic-theater-agentic-ai", help="GCP Project ID")
-    parser.add_argument("--bucket-name", default="idyllic-theater-agentic-ai-adventureworks-raw-london", help="GCS Bucket Name")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
+    parser.add_argument("--bucket-name", default=default_bucket, help="GCS Bucket Name")
     parser.add_argument("--region", default="europe-west2", help="GCP Region")
     parser.add_argument("--runner", default="DirectRunner", choices=["DirectRunner", "DataflowRunner"], help="Beam Runner")
     

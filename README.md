@@ -295,6 +295,31 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+### 5.4 Obtaining the Raw AdventureWorks Source Data
+
+If you are cloning this repository from scratch, you can download the official Microsoft AdventureWorks DW release files directly using your terminal:
+
+```bash
+# 1. Download the official Microsoft zip archive
+curl -L -o AdventureWorksDW-data-warehouse-install-script.zip \
+  https://github.com/microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorksDW-data-warehouse-install-script.zip
+
+# 2. Extract into the local project directory
+unzip -q AdventureWorksDW-data-warehouse-install-script.zip -d AdventureWorksDW-data-warehouse-install-script
+
+# 3. Verify the files are in place (instawdbdw.sql and 30 CSV files)
+ls -lh AdventureWorksDW-data-warehouse-install-script/*.csv | head -n 5
+```
+
+### 5.5 Set Your Environment Variables
+
+To run the commands without typing your project ID each time, export your environment variables:
+
+```bash
+export GCP_PROJECT_ID="your-actual-gcp-project-id"
+export GCP_LOCATION="europe-west2"
+```
+
 ---
 
 ## 6. Step 1: Provisioning Cloud Infrastructure (GCS & BigQuery)

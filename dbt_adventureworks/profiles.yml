@@ -4,9 +4,9 @@ adventureworks_dw:
     dev:
       type: bigquery
       method: oauth
-      project: idyllic-theater-agentic-ai
+      project: "{{ env_var('GCP_PROJECT_ID', 'YOUR_GCP_PROJECT_ID') }}"
       dataset: adventureworks_silver
-      location: europe-west2
+      location: "{{ env_var('GCP_LOCATION', 'europe-west2') }}"
       threads: 8
       timeout_seconds: 300
       priority: interactive
@@ -15,9 +15,9 @@ adventureworks_dw:
     prod:
       type: bigquery
       method: oauth
-      project: idyllic-theater-agentic-ai
+      project: "{{ env_var('GCP_PROJECT_ID', 'YOUR_GCP_PROJECT_ID') }}"
       dataset: adventureworks_silver
-      location: europe-west2
+      location: "{{ env_var('GCP_LOCATION', 'europe-west2') }}"
       threads: 16
       timeout_seconds: 600
       priority: interactive

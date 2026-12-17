@@ -1,127 +1,131 @@
 #!/usr/bin/env python3
 """
-Apache Beam / Google Cloud Dataflow Ingestion Pipeline
-Loads raw AdventureWorksDW CSV files from GCS into BigQuery Bronze dataset.
-Includes schema validation, delimiter parsing, metadata enrichment, and DLQ handling.
+Apache Beam / Dataflow Ingestion Pipeline for AdventureWorks DW
+Ingests raw pipe-delimited CSV files from GCS -> BigQuery Bronze Layer.
+Injects metadata audit columns (_ingested_at, _source_file, _raw_row_id)
+and routes malformed records to a Dead-Letter Queue (DLQ).
 """
 
-import sys
 import os
+import sys
 import uuid
 import datetime
 import argparse
 import logging
-from typing import Dict, Any, List
+from pathlib import Path
 
 import apache_beam as beam
 from apache_beam.options.pipeline_options import PipelineOptions, GoogleCloudOptions, StandardOptions, SetupOptions
-from apache_beam.io.gcp.bigquery import WriteToBigQuery, BigQueryDisposition
 
-from dataflow.config.table_schemas import TABLE_SCHEMAS, get_bq_schema
+# Add project root to sys.path
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
-class ParsePipeDelimitedFn(beam.DoFn):
+from dataflow.config.table_schemas import TABLE_SCHEMAS
+
+
+class ParsePipeDelimitedRow(beam.DoFn):
     """
-    Parses pipe-delimited (|) CSV rows into typed dictionaries according to schema.
-    Appends audit metadata (_ingested_at, _source_file, _raw_row_id).
-    Routes malformed rows to Dead-Letter Queue (DLQ).
+    Parses a single line of pipe-delimited text and validates against schema.
+    Emits successful dictionaries to Main Output, or errors to Dead-Letter Queue (DLQ).
     """
-    OUTPUT_TAG_DEAD_LETTER = 'dead_letter'
-
-    def __init__(self, table_name: str, gcs_file_path: str):
+    def __init__(self, table_name: str, schema_columns: list, gcs_uri: str):
         self.table_name = table_name
-        self.gcs_file_path = gcs_file_path
-        self.columns = [col[0] for col in TABLE_SCHEMAS[table_name]["columns"]]
-        self.expected_cols_count = len(self.columns)
+        self.schema_columns = schema_columns
+        self.gcs_uri = gcs_uri
 
     def process(self, line: str):
-        line = line.strip('\r\n')
-        if not line:
+        if not line or not line.strip():
             return
 
-        # Split on pipe delimiter
-        fields = line.split('|')
-        
-        # AdventureWorks CSVs may have a trailing pipe
-        if len(fields) == self.expected_cols_count + 1 and fields[-1] == '':
-            fields = fields[:-1]
-            
-        if len(fields) < self.expected_cols_count:
-            # Pad with empty strings if trailing null fields were omitted
-            fields.extend([''] * (self.expected_cols_count - len(fields)))
-
-        ingest_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        row_id = str(uuid.uuid4())
-
         try:
+            # Split by pipe character
+            fields = line.split('|')
+            
+            # Map fields to column names
             row_dict = {}
-            for col_name, raw_val in zip(self.columns, fields):
-                cleaned = raw_val.strip() if raw_val is not None else ''
-                row_dict[col_name] = cleaned if cleaned != '' else None
+            for i, (col_name, col_type) in enumerate(self.schema_columns):
+                if i < len(fields):
+                    val = fields[i].strip()
+                    row_dict[col_name] = val if val != '' else None
+                else:
+                    row_dict[col_name] = None
 
-            # Add audit & lineage metadata
-            row_dict["_ingested_at"] = ingest_ts
-            row_dict["_source_file"] = self.gcs_file_path
-            row_dict["_raw_row_id"] = row_id
+            # Inject Ingestion Audit Metadata
+            row_dict['_ingested_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            row_dict['_source_file'] = self.gcs_uri
+            row_dict['_raw_row_id'] = str(uuid.uuid4())
 
             yield row_dict
 
-        except Exception as err:
-            logging.warning(f"Error parsing row in {self.table_name}: {err}. Line: {line[:100]}")
-            yield beam.pvalue.TaggedOutput(
-                self.OUTPUT_TAG_DEAD_LETTER,
-                {
-                    "table_name": self.table_name,
-                    "source_file": self.gcs_file_path,
-                    "raw_line": line,
-                    "error": str(err),
-                    "failed_at": ingest_ts
-                }
-            )
+        except Exception as e:
+            # Tag malformed row to Dead-Letter Queue (DLQ)
+            error_payload = {
+                'table_name': self.table_name,
+                'raw_line': line,
+                'error_message': str(e),
+                'failed_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                '_source_file': self.gcs_uri
+            }
+            yield beam.pvalue.TaggedOutput('dead_letter', error_payload)
 
 
-def build_pipeline(table_name: str, pipeline_args: List[str], project_id: str, bucket_name: str, region: str = "europe-west2", runner: str = "DirectRunner"):
-    """Builds and executes an Apache Beam pipeline for a specific DW table."""
-    table_def = TABLE_SCHEMAS[table_name]
-    csv_file = table_def["csv_file"]
-    input_pattern = f"gs://{bucket_name}/raw/adventureworks/{csv_file}"
+def get_bigquery_table_schema(schema_columns: list) -> dict:
+    """Converts schema definition to BigQuery TableSchema JSON."""
+    fields = []
+    for col_name, col_type in schema_columns:
+        fields.append({'name': col_name, 'type': col_type, 'mode': 'NULLABLE'})
+
+    # Audit fields
+    fields.append({'name': '_ingested_at', 'type': 'TIMESTAMP', 'mode': 'NULLABLE'})
+    fields.append({'name': '_source_file', 'type': 'STRING', 'mode': 'NULLABLE'})
+    fields.append({'name': '_raw_row_id', 'type': 'STRING', 'mode': 'NULLABLE'})
+
+    return {'fields': fields}
+
+
+def build_pipeline(table_name: str, pipeline_args: list, project_id: str, bucket_name: str, region: str = "europe-west2", runner: str = "DirectRunner"):
+    if table_name not in TABLE_SCHEMAS:
+        raise ValueError(f"Table {table_name} not found in TABLE_SCHEMAS.")
+
+    table_config = TABLE_SCHEMAS[table_name]
+    csv_file = table_config['csv_file']
+    schema_cols = table_config['columns']
+
+    input_gcs_uri = f"gs://{bucket_name}/raw/adventureworks/{csv_file}"
     output_table = f"{project_id}:adventureworks_bronze.{table_name}"
+    bq_schema = get_bigquery_table_schema(schema_cols)
+
+    logging.info(f"Building pipeline for {table_name}:")
+    logging.info(f"  Input:  {input_gcs_uri}")
+    logging.info(f"  Output: {output_table}")
 
     options = PipelineOptions(pipeline_args)
-    gcp_options = options.view_as(GoogleCloudOptions)
-    gcp_options.project = project_id
-    gcp_options.region = region
-    gcp_options.temp_location = f"gs://{bucket_name}/temp"
-    gcp_options.staging_location = f"gs://{bucket_name}/staging"
-    gcp_options.job_name = f"ingest-{table_name.lower()}-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    
+    google_cloud_options = options.view_as(GoogleCloudOptions)
+    google_cloud_options.project = project_id
+    google_cloud_options.region = region
+    google_cloud_options.job_name = f"ingest-aw-{table_name.lower()}-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    google_cloud_options.temp_location = f"gs://{bucket_name}/temp"
+    google_cloud_options.staging_location = f"gs://{bucket_name}/staging"
+
     options.view_as(StandardOptions).runner = runner
     options.view_as(SetupOptions).save_main_session = True
 
-    # BigQuery table schema
-    bq_fields = get_bq_schema(table_name, add_metadata_fields=True)
-    schema_dict = {
-        "fields": [{"name": f.name, "type": f.field_type, "mode": f.mode} for f in bq_fields]
-    }
-
-    logging.info(f"🚀 Starting Ingestion Pipeline: {table_name} ({input_pattern} -> {output_table})")
-
     with beam.Pipeline(options=options) as p:
-        lines = p | f"ReadLines_{table_name}" >> beam.io.ReadFromText(input_pattern)
-        
-        parsed_results = lines | f"ParseCSV_{table_name}" >> beam.ParDo(
-            ParsePipeDelimitedFn(table_name, input_pattern)
-        ).with_outputs(ParsePipeDelimitedFn.OUTPUT_TAG_DEAD_LETTER, main='valid_rows')
+        lines = p | f"Read_{table_name}" >> beam.io.ReadFromText(input_gcs_uri)
 
-        valid_rows = parsed_results.valid_rows
-        dead_letter = parsed_results[ParsePipeDelimitedFn.OUTPUT_TAG_DEAD_LETTER]
+        parsed_and_errors = lines | f"Parse_{table_name}" >> beam.ParDo(
+            ParsePipeDelimitedRow(table_name, schema_cols, input_gcs_uri)
+        ).with_outputs('dead_letter', main='valid_rows')
 
-        # Write valid records to BigQuery Bronze
-        _ = valid_rows | f"WriteBQ_{table_name}" >> WriteToBigQuery(
+        valid_rows = parsed_and_errors.valid_rows
+        dead_letter = parsed_and_errors.dead_letter
+
+        # Write clean records to BigQuery Bronze
+        _ = valid_rows | f"WriteBQ_{table_name}" >> beam.io.WriteToBigQuery(
             table=output_table,
-            schema=schema_dict,
-            create_disposition=BigQueryDisposition.CREATE_IF_NEEDED,
-            write_disposition=BigQueryDisposition.WRITE_TRUNCATE,
-            custom_gcs_temp_location=f"gs://{bucket_name}/temp/bq_loads"
+            schema=bq_schema,
+            write_disposition=beam.io.BigQueryDisposition.WRITE_TRUNCATE,
+            create_disposition=beam.io.BigQueryDisposition.CREATE_IF_NEEDED
         )
 
         # Write any dead-letter errors to GCS for auditing
@@ -136,9 +140,12 @@ def build_pipeline(table_name: str, pipeline_args: List[str], project_id: str, b
 
 if __name__ == "__main__":
     logging.getLogger().setLevel(logging.INFO)
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
+    default_bucket = os.environ.get("GCS_BUCKET_NAME", f"{default_project}-adventureworks-raw-london")
+    
     parser = argparse.ArgumentParser(description="Run Dataflow Ingestion Pipeline for AdventureWorksDW.")
-    parser.add_argument("--project-id", default="idyllic-theater-agentic-ai", help="GCP Project ID")
-    parser.add_argument("--bucket-name", default="idyllic-theater-agentic-ai-adventureworks-raw-london", help="GCS Bucket Name")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
+    parser.add_argument("--bucket-name", default=default_bucket, help="GCS Bucket Name")
     parser.add_argument("--region", default="europe-west2", help="GCP Region")
     parser.add_argument("--runner", default="DirectRunner", choices=["DirectRunner", "DataflowRunner"], help="Beam Runner")
     parser.add_argument("--table", default="all", help="Specific table name or 'all'")

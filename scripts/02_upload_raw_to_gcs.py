@@ -68,8 +68,9 @@ def upload_all_files(project_id: str, data_dir: str, remote_prefix: str = "raw/a
     print(f"\n🎉 Successfully uploaded {success_count}/{len(csv_files)} files to Cloud Storage.")
 
 if __name__ == "__main__":
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
     parser = argparse.ArgumentParser(description="Upload raw CSV files to GCS.")
-    parser.add_argument("--project-id", default="idyllic-theater-agentic-ai", help="GCP Project ID")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
     default_data_dir = str(Path(__file__).parent.parent / "AdventureWorksDW-data-warehouse-install-script")
     parser.add_argument("--data-dir", default=default_data_dir, help="Path to raw DW directory")
     parser.add_argument("--remote-prefix", default="raw/adventureworks", help="GCS folder prefix")

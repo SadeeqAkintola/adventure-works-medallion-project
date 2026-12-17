@@ -4,7 +4,9 @@ Clean binary ASCII 0 characters from DimProduct.csv and DimEmployee.csv
 and load them into BigQuery Bronze.
 """
 
+import os
 import sys
+import argparse
 from pathlib import Path
 
 # Add project root to sys.path
@@ -77,8 +79,15 @@ def clean_and_load_table(project_id: str, bucket_name: str, table_name: str, loc
     print(f"✅ Successfully loaded {table_name} ({dest_table.num_rows:,} rows) into Bronze!")
 
 if __name__ == "__main__":
-    project_id = "idyllic-theater-agentic-ai"
-    bucket_name = "idyllic-theater-agentic-ai-adventureworks-raw-london"
+    default_project = os.environ.get("GCP_PROJECT_ID", "YOUR_GCP_PROJECT_ID")
+    default_bucket = os.environ.get("GCS_BUCKET_NAME", f"{default_project}-adventureworks-raw-london")
     
-    clean_and_load_table(project_id, bucket_name, "DimProduct")
-    clean_and_load_table(project_id, bucket_name, "DimEmployee")
+    parser = argparse.ArgumentParser(description="Clean and load binary photo tables into BigQuery Bronze.")
+    parser.add_argument("--project-id", default=default_project, help="GCP Project ID (or set via GCP_PROJECT_ID env var)")
+    parser.add_argument("--bucket-name", default=default_bucket, help="GCS Bucket Name")
+    parser.add_argument("--location", default="europe-west2", help="BigQuery Location")
+    
+    args = parser.parse_args()
+    
+    clean_and_load_table(args.project_id, args.bucket_name, "DimProduct", location=args.location)
+    clean_and_load_table(args.project_id, args.bucket_name, "DimEmployee", location=args.location)
