@@ -15,19 +15,21 @@ This tutorial is written as a **comprehensive, painstakingly curated, zero-to-he
 ## Table of Contents
 
 1. [Architectural Overview & Design Principles](#1-architectural-overview--design-principles)
-2. [The Data Source: Deep Dive into AdventureWorks DW](#2-the-data-source-deep-dive-into-adventureworks-dw)
-3. [Prerequisites & Google Cloud Environment Setup](#3-prerequisites--google-cloud-environment-setup)
-4. [Step 1: Provisioning Cloud Infrastructure (GCS & BigQuery)](#4-step-1-provisioning-cloud-infrastructure-gcs--bigquery)
-5. [Step 2: Raw Ingestion into Google Cloud Storage](#5-step-2-raw-ingestion-into-google-cloud-storage)
-6. [Step 3: Building the Bronze Layer (Raw Ingestion & Audit Trails)](#6-step-3-building-the-bronze-layer-raw-ingestion--audit-trails)
-7. [Step 4: Setting up dbt (Data Build Tool) on BigQuery](#7-step-4-setting-up-dbt-data-build-tool-on-bigquery)
-8. [Step 5: Building the Silver Layer (Cleansing & Conforming)](#8-step-5-building-the-silver-layer-cleansing--conforming)
-9. [Step 6: Building the Gold Layer (Persona-Driven Business Marts)](#9-step-6-building-the-gold-layer-persona-driven-business-marts)
-10. [Step 7: Data Quality Testing & Integrity Assertions](#10-step-7-data-quality-testing--integrity-assertions)
-11. [Step 8: End-to-End Validation & Reconciliation](#11-step-8-end-to-end-validation--reconciliation)
-12. [Step 9: Production CI/CD with GitHub Actions](#12-step-9-production-cicd-with-github-actions)
-13. [Troubleshooting & Common Pitfalls](#13-troubleshooting--common-pitfalls)
-14. [Repository Structure](#14-repository-structure)
+2. [End-to-End Execution Sequence & Step-by-Step Flow](#2-end-to-end-execution-sequence--step-by-step-flow)
+3. [Granular Data Lineage & Entity Dependency Graph](#3-granular-data-lineage--entity-dependency-graph)
+4. [The Data Source: Deep Dive into AdventureWorks DW](#4-the-data-source-deep-dive-into-adventureworks-dw)
+5. [Prerequisites & Google Cloud Environment Setup](#5-prerequisites--google-cloud-environment-setup)
+6. [Step 1: Provisioning Cloud Infrastructure (GCS & BigQuery)](#6-step-1-provisioning-cloud-infrastructure-gcs--bigquery)
+7. [Step 2: Raw Ingestion into Google Cloud Storage](#7-step-2-raw-ingestion-into-google-cloud-storage)
+8. [Step 3: Building the Bronze Layer (Raw Ingestion & Audit Trails)](#8-step-3-building-the-bronze-layer-raw-ingestion--audit-trails)
+9. [Step 4: Setting up dbt (Data Build Tool) on BigQuery](#9-step-4-setting-up-dbt-data-build-tool-on-bigquery)
+10. [Step 5: Building the Silver Layer (Cleansing & Conforming)](#10-step-5-building-the-silver-layer-cleansing--conforming)
+11. [Step 6: Building the Gold Layer (Persona-Driven Business Marts)](#11-step-6-building-the-gold-layer-persona-driven-business-marts)
+12. [Step 7: Data Quality Testing & Integrity Assertions](#12-step-7-data-quality-testing--integrity-assertions)
+13. [Step 8: End-to-End Validation & Reconciliation](#13-step-8-end-to-end-validation--reconciliation)
+14. [Step 9: Production CI/CD with GitHub Actions](#14-step-9-production-cicd-with-github-actions)
+15. [Troubleshooting & Common Pitfalls](#15-troubleshooting--common-pitfalls)
+16. [Repository Structure](#16-repository-structure)
 
 ---
 
@@ -39,37 +41,45 @@ The Medallion pattern organizes data into three distinct stages of refinement:
 
 ```mermaid
 flowchart TD
-    subgraph Sources["Raw Data Sources"]
-        S1["Microsoft AdventureWorks DW\n(28 Raw Pipe-Delimited CSVs + DDL)"]
+    subgraph Sources["1. Raw Data Sources"]
+        S1["Microsoft AdventureWorks DW\n• 28 Pipe-Delimited CSVs\n• SQL DDL Schema Definition\n• SQL Server Binary Photo Columns"]
     end
 
-    subgraph Storage["Google Cloud Storage (GCS)"]
-        GCS["gs://{project}-adventureworks-raw-london/\nraw/adventureworks/*.csv"]
+    subgraph Storage["2. Cloud Storage Landing Zone"]
+        GCS["Google Cloud Storage Bucket (europe-west2)\n`gs://{project}-adventureworks-raw-london/`\n`└── raw/adventureworks/*.csv`"]
     end
 
-    subgraph BigQuery["Google BigQuery (europe-west2 London)"]
-        subgraph Bronze["🥉 Bronze Layer (adventureworks_bronze)"]
-            B["Raw Tables (26 tables)\n• 1:1 Schema from Source\n• Ingestion Timestamps\n• Source File Tracking\n• UUID Row Identifiers"]
+    subgraph BigQuery["3. BigQuery Medallion Lakehouse (europe-west2)"]
+        subgraph Bronze["🥉 Bronze Layer (`adventureworks_bronze`)"]
+            B["26 Raw Ingestion Tables\n• Exact 1:1 Schema from Source\n• Preserved Raw Strings & Nulls\n• Metadata: `_ingested_at` (TIMESTAMP)\n• Metadata: `_source_file` (URI)\n• Metadata: `_raw_row_id` (UUID)"]
         end
 
-        subgraph Silver["🥈 Silver Layer (adventureworks_silver)"]
-            SD["Conformed Dimensions (7 Models)\n• dim_customers, dim_products, dim_resellers\n• dim_employees, dim_dates, dim_territories"]
-            SF["Cleaned & Enriched Facts (5 Models)\n• fact_internet_sales, fact_reseller_sales\n• fact_product_inventory, fact_finance_ledger\n• Monthly Partitioning & Key Clustering"]
+        subgraph Silver["🥈 Silver Layer (`adventureworks_silver`)"]
+            SD["Conformed Dimensions (7 Models)\n• `dim_customers`, `dim_products`, `dim_resellers`\n• `dim_employees`, `dim_dates`, `dim_promotions`\n• `dim_sales_territories`\n• Strict Types (DATE, NUMERIC, INT64, BOOL)\n• Surrogate Key Standardization"]
+            SF["Cleaned & Enriched Facts (5 Models)\n• `fact_internet_sales`, `fact_reseller_sales`\n• `fact_product_inventory`, `fact_finance_ledger`\n• `fact_sales_quota`\n• Partitioned on Order/Movement Date (MONTH)\n• Clustered on Foreign Keys"]
         end
 
-        subgraph Gold["🥇 Gold Layer (adventureworks_gold)"]
-            G1["📊 mart_sales_executive_overview\n(Omni-channel sales, revenue, profit, margins)"]
-            G2["👥 mart_customer_360_rfm\n(RFM segmentation, customer lifetime value)"]
-            G3["📦 mart_inventory_supply_chain\n(Valuation, stockout risk, reorder alerts)"]
-            G4["💼 mart_sales_rep_quota_performance\n(Attainment %, variance, rep rankings)"]
-            G5["💰 mart_finance_pnl_summary\n(P&L General Ledger, Actual vs Budget)"]
+        subgraph Gold["🥇 Gold Layer (`adventureworks_gold`)"]
+            G1["📊 `mart_sales_executive_overview`\n(Omni-channel sales, revenue, gross profit, margins, AOV)"]
+            G2["👥 `mart_customer_360_rfm`\n(RFM segmentation, customer lifetime value, income tiers)"]
+            G3["📦 `mart_inventory_supply_chain`\n(Valuation, stockout risk alerts, reorder triggers)"]
+            G4["💼 `mart_sales_rep_quota_performance`\n(Attainment %, commission brackets, variance)"]
+            G5["💰 `mart_finance_pnl_summary`\n(P&L General Ledger statement, Actual vs Budget)"]
         end
     end
 
-    S1 -->|Upload| GCS
-    GCS -->|Batch Load / Beam Ingestion| B
-    B -->|dbt run (Silver)| SD & SF
-    SD & SF -->|dbt run (Gold)| G1 & G2 & G3 & G4 & G5
+    subgraph Analytics["4. Analytics & Consumption Layer"]
+        A1["📈 Looker / Power BI Dashboards"]
+        A2["💼 FP&A Financial Reporting"]
+        A3["🤖 Machine Learning & Churn Models"]
+        A4["🔍 Executive Ad-Hoc SQL Queries"]
+    end
+
+    S1 -->|Multi-threaded Upload| GCS
+    GCS -->|BigQuery Load / Beam Pipeline| B
+    B -->|dbt run (Silver Models)| SD & SF
+    SD & SF -->|dbt run (Gold Marts)| G1 & G2 & G3 & G4 & G5
+    G1 & G2 & G3 & G4 & G5 --> Analytics
 ```
 
 ### Why Choose This Stack?
@@ -82,7 +92,134 @@ flowchart TD
 
 ---
 
-## 2. The Data Source: Deep Dive into AdventureWorks DW
+## 2. End-to-End Execution Sequence & Step-by-Step Flow
+
+The following sequence diagram illustrates the lifecycle of the data from initial ingestion to analytical consumption:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Data Engineer (You)
+    participant Local as Local Workstation / Python 3.12
+    participant GCS as Google Cloud Storage (Bucket)
+    participant BQ_Bronze as BigQuery Bronze (`adventureworks_bronze`)
+    participant dbt as dbt-bigquery Engine
+    participant BQ_Silver as BigQuery Silver (`adventureworks_silver`)
+    participant BQ_Gold as BigQuery Gold (`adventureworks_gold`)
+    participant CI as GitHub Actions CI/CD
+
+    Note over Dev, Local: Phase 0: Setup & Authentication
+    Dev->>Local: Run `gcloud auth application-default login`
+    Dev->>Local: Install dependencies (`pip install -r requirements.txt`)
+
+    Note over Dev, GCS: Phase 1: Infrastructure & Raw Upload
+    Dev->>Local: Run `scripts/01_setup_gcp_resources.py`
+    Local->>GCS: Create bucket `gs://{project}-adventureworks-raw-london`
+    Local->>BQ_Bronze: Create BigQuery datasets (Bronze, Silver, Gold in europe-west2)
+    Dev->>Local: Run `scripts/02_upload_raw_to_gcs.py`
+    Local->>GCS: Upload 30 CSV files in parallel (8 threads)
+
+    Note over Local, BQ_Bronze: Phase 2: Bronze Ingestion & Cleansing
+    Dev->>Local: Run `scripts/load_bronze_tables.py`
+    Local->>BQ_Bronze: Parse pipe delimiters (|), load raw tables
+    Dev->>Local: Run `scripts/clean_and_load_remaining.py`
+    Local->>BQ_Bronze: Sanitize binary null bytes (0x00) for DimProduct & DimEmployee
+    Local->>BQ_Bronze: Inject audit columns (_ingested_at, _source_file, _raw_row_id)
+
+    Note over Local, BQ_Silver: Phase 3: Silver Conformed Transformations
+    Dev->>dbt: Run `dbt run --select silver`
+    dbt->>BQ_Bronze: Read raw Bronze tables
+    dbt->>BQ_Silver: Cast strict types, resolve surrogate keys
+    dbt->>BQ_Silver: Create 7 Conformed Dimensions & 5 Partitioned/Clustered Facts
+
+    Note over Local, BQ_Gold: Phase 4: Gold Business Marts & Testing
+    Dev->>dbt: Run `dbt run --select gold`
+    dbt->>BQ_Silver: Join dimensions & aggregate facts
+    dbt->>BQ_Gold: Build 5 Persona Analytical Marts (Executive, RFM, Inventory, Sales, Finance)
+    Dev->>dbt: Run `dbt test`
+    dbt->>BQ_Silver: Assert uniqueness, non-null, referential integrity (19 tests PASS)
+
+    Note over Local, CI: Phase 5: Verification & Production CI
+    Dev->>Local: Run `scripts/validate_medallion.py`
+    Local-->>Dev: Print Lakehouse Row Reconciliation Report
+    Dev->>CI: Push to GitHub (`git push origin main`)
+    CI->>CI: Run automated dbt parsing & schema validation
+```
+
+---
+
+## 3. Granular Data Lineage & Entity Dependency Graph
+
+This diagram shows how raw source tables are parsed into Bronze, cleaned into Silver models, and joined into Gold analytical marts:
+
+```mermaid
+flowchart LR
+    subgraph Bronze_Sources["Bronze Tables (`adventureworks_bronze`)"]
+        BCust["DimCustomer (18.5k)"]
+        BGeo["DimGeography (655)"]
+        BProd["DimProduct (606)"]
+        BSub["DimProductSubcategory (37)"]
+        BCat["DimProductCategory (4)"]
+        BRes["DimReseller (701)"]
+        BEmp["DimEmployee (296)"]
+        BDate["DimDate (3.7k)"]
+        BTerr["DimSalesTerritory (11)"]
+        BProm["DimPromotion (16)"]
+        BIntSales["FactInternetSales (60.4k)"]
+        BResSales["FactResellerSales (60.9k)"]
+        BInv["FactProductInventory (776.3k)"]
+        BFin["FactFinance (39.4k)"]
+        BQuota["FactSalesQuota (163)"]
+    end
+
+    subgraph Silver_Models["Silver Models (`adventureworks_silver`)"]
+        SCust["dim_customers\n(Income tiers, geocoding)"]
+        SProd["dim_products\n(Categories, margins)"]
+        SRes["dim_resellers\n(Business types)"]
+        SEmp["dim_employees\n(Manager hierarchy)"]
+        SDate["dim_dates\n(Fiscal calendars)"]
+        STerr["dim_sales_territories\n(Regions)"]
+        SProm["dim_promotions\n(Discounts)"]
+        SIntSales["fact_internet_sales\n(Partitioned/Clustered)"]
+        SResSales["fact_reseller_sales\n(Partitioned/Clustered)"]
+        SInv["fact_product_inventory\n(Partitioned/Clustered)"]
+        SFin["fact_finance_ledger\n(Partitioned/Clustered)"]
+        SQuota["fact_sales_quota\n(Clustered)"]
+    end
+
+    subgraph Gold_Marts["Gold Analytical Marts (`adventureworks_gold`)"]
+        GMart1["📊 mart_sales_executive_overview\n(Omni-channel 121.3k rows)"]
+        GMart2["👥 mart_customer_360_rfm\n(18.5k RFM profiles)"]
+        GMart3["📦 mart_inventory_supply_chain\n(776.3k valuation records)"]
+        GMart4["💼 mart_sales_rep_quota_performance\n(163 rep quarterly reviews)"]
+        GMart5["💰 mart_finance_pnl_summary\n(39.4k P&L line items)"]
+    end
+
+    %% Bronze to Silver
+    BCust & BGeo --> SCust
+    BProd & BSub & BCat --> SProd
+    BRes & BGeo --> SRes
+    BEmp --> SEmp
+    BDate --> SDate
+    BTerr --> STerr
+    BProm --> SProm
+    BIntSales --> SIntSales
+    BResSales --> SResSales
+    BInv --> SInv
+    BFin --> SFin
+    BQuota --> SQuota
+
+    %% Silver to Gold
+    SIntSales & SResSales & SCust & SProd & SDate & STerr --> GMart1
+    SIntSales & SCust & SDate --> GMart2
+    SInv & SProd & SDate --> GMart3
+    SResSales & SQuota & SEmp & SDate --> GMart4
+    SFin & SDate --> GMart5
+```
+
+---
+
+## 4. The Data Source: Deep Dive into AdventureWorks DW
 
 ### Background & Schema Origin
 **AdventureWorks** is the canonical relational database provided by Microsoft representing a fictional multinational manufacturer and distributor of bicycles, parts, and accessories.
@@ -106,16 +243,16 @@ The dataset includes raw pipe-delimited text files (`.csv`) alongside an install
 
 ---
 
-## 3. Prerequisites & Google Cloud Environment Setup
+## 5. Prerequisites & Google Cloud Environment Setup
 
-### 3.1 Software Requirements
+### 5.1 Software Requirements
 Ensure you have the following installed on your local machine:
 - **Operating System**: macOS, Linux, or Windows (WSL2 recommended)
 - **Python**: Version `3.12` or higher (`python3 --version`)
 - **Git**: Version `2.30+` (`git --version`)
 - **Google Cloud SDK (`gcloud`)**: Latest version ([Installation Guide](https://cloud.google.com/sdk/docs/install))
 
-### 3.2 Setting Up Google Cloud Authentication
+### 5.2 Setting Up Google Cloud Authentication
 
 1. Open your terminal and log in to your Google Cloud account:
    ```bash
@@ -142,7 +279,7 @@ Ensure you have the following installed on your local machine:
 > *Placeholder: Screenshot of Google Cloud Console with BigQuery and Cloud Storage APIs enabled.*  
 > `![GCP APIs Enabled](docs/images/01_gcp_apis_enabled.png)`
 
-### 3.3 Cloning the Project & Installing Python Dependencies
+### 5.3 Cloning the Project & Installing Python Dependencies
 
 ```bash
 # Clone the repository
@@ -160,9 +297,20 @@ pip install -r requirements.txt
 
 ---
 
-## 4. Step 1: Provisioning Cloud Infrastructure (GCS & BigQuery)
+## 6. Step 1: Provisioning Cloud Infrastructure (GCS & BigQuery)
 
-We will provision our resources in the **London region (`europe-west2`)**:
+### What Happens During Step 1:
+```mermaid
+flowchart LR
+    A["Dev Terminal\n`scripts/01_setup_gcp_resources.py`"] --> B["Google Cloud Storage API"]
+    A --> C["Google BigQuery API"]
+    B --> D["Bucket:\n`gs://{project}-adventureworks-raw-london`\n(Region: europe-west2)"]
+    C --> E["Dataset: `adventureworks_bronze`"]
+    C --> F["Dataset: `adventureworks_silver`"]
+    C --> G["Dataset: `adventureworks_gold`"]
+```
+
+We provision our resources in the **London region (`europe-west2`)**:
 1. **Google Cloud Storage Bucket**: `gs://{PROJECT_ID}-adventureworks-raw-london`
 2. **BigQuery Bronze Dataset**: `{PROJECT_ID}.adventureworks_bronze`
 3. **BigQuery Silver Dataset**: `{PROJECT_ID}.adventureworks_silver`
@@ -194,7 +342,14 @@ Expected output:
 
 ---
 
-## 5. Step 2: Raw Ingestion into Google Cloud Storage
+## 7. Step 2: Raw Ingestion into Google Cloud Storage
+
+### What Happens During Step 2:
+```mermaid
+flowchart LR
+    A["Local DW Directory\n(30 `.csv` Files, ~250MB)"] --> B["Python Multi-threaded Uploader\n(`ThreadPoolExecutor` - 8 Workers)"]
+    B --> C["Cloud Storage Landing Zone\n`gs://{bucket}/raw/adventureworks/*.csv`"]
+```
 
 Before loading into BigQuery, all raw source files are uploaded to our Cloud Storage data lake landing zone.
 
@@ -205,9 +360,6 @@ python scripts/02_upload_raw_to_gcs.py \
   --remote-prefix=raw/adventureworks \
   --workers=8
 ```
-
-### How the Uploader Works
-The script utilizes Python's `concurrent.futures.ThreadPoolExecutor` to stream all 30 CSV files to GCS in parallel, completing in under 5 seconds.
 
 You can verify the files in GCS:
 ```bash
@@ -220,7 +372,17 @@ gcloud storage ls gs://YOUR_PROJECT_ID-adventureworks-raw-london/raw/adventurewo
 
 ---
 
-## 6. Step 3: Building the Bronze Layer (Raw Ingestion & Audit Trails)
+## 8. Step 3: Building the Bronze Layer (Raw Ingestion & Audit Trails)
+
+### What Happens During Step 3:
+```mermaid
+flowchart TD
+    GCS["GCS Raw CSV Files (`|` pipe-delimited)"] --> Clean["Sanitizer Script\n(Strip binary 0x00 null bytes)"]
+    Clean --> BQLoad["BigQuery Load Jobs\n(Native CSV Load / Dataflow Ingestion)"]
+    BQLoad --> RawTable["Raw BigQuery Table\n(Full fidelity string columns)"]
+    RawTable --> Enrich["Lineage Enrichment (SQL ALTER/UPDATE)"]
+    Enrich --> BronzeTable["🥉 Final Bronze Table\n+ _ingested_at (TIMESTAMP)\n+ _source_file (STRING)\n+ _raw_row_id (UUID)"]
+```
 
 The **Bronze Layer** stores the raw data exactly as received from the source system, augmented with metadata audit columns to establish lineage.
 
@@ -229,15 +391,15 @@ The **Bronze Layer** stores the raw data exactly as received from the source sys
 - `_source_file`: Full URI (`gs://...`) of the source file.
 - `_raw_row_id`: Unique UUID generated at load time for end-to-end traceability.
 
-### 6.1 Sanitizing Binary Photo Dumps
-Run the pre-cleansing script to strip SQL Server binary null bytes from `DimProduct.csv` and `DimEmployee.csv` and load all tables:
+### 8.1 Sanitizing Binary Photo Dumps & Ingestion
+Run the loading scripts:
 ```bash
 python scripts/load_bronze_tables.py --project-id=YOUR_PROJECT_ID --location=europe-west2
 python scripts/clean_and_load_remaining.py
 ```
 
-### 6.2 Verifying Bronze Row Counts
-Once loaded, you should have **26 Bronze tables** in `adventureworks_bronze`:
+### 8.2 Verifying Bronze Row Counts
+Once loaded, you will have **26 Bronze tables** in `adventureworks_bronze`:
 
 ```sql
 SELECT table_name, row_count, size_bytes / 1024 / 1024 AS size_mb
@@ -265,11 +427,11 @@ ORDER BY row_count DESC;
 
 ---
 
-## 7. Step 4: Setting up dbt (Data Build Tool) on BigQuery
+## 9. Step 4: Setting up dbt (Data Build Tool) on BigQuery
 
 We use **dbt** to manage all transformations between Bronze $\rightarrow$ Silver $\rightarrow$ Gold.
 
-### 7.1 dbt Project Configuration (`dbt_project.yml`)
+### 9.1 dbt Project Configuration (`dbt_project.yml`)
 Located at `dbt_adventureworks/dbt_project.yml`, this file defines model materializations and custom schemas:
 
 ```yaml
@@ -292,7 +454,7 @@ models:
       +schema: gold
 ```
 
-### 7.2 Custom Schema Macro (`macros/generate_schema_name.sql`)
+### 9.2 Custom Schema Macro (`macros/generate_schema_name.sql`)
 By default, dbt prefixes custom schemas (e.g. `adventureworks_silver_silver`). We override this behavior using a macro so tables are written directly into `adventureworks_silver` and `adventureworks_gold`:
 
 ```sql
@@ -309,7 +471,7 @@ By default, dbt prefixes custom schemas (e.g. `adventureworks_silver_silver`). W
 {%- endmacro %}
 ```
 
-### 7.3 Testing Connection
+### 9.3 Testing Connection
 Verify that dbt communicates with BigQuery:
 ```bash
 cd dbt_adventureworks
@@ -319,15 +481,43 @@ You should see: `All checks passed! Connection test: [OK connection ok]`.
 
 ---
 
-## 8. Step 5: Building the Silver Layer (Cleansing & Conforming)
+## 10. Step 5: Building the Silver Layer (Cleansing & Conforming)
 
-The **Silver Layer** standardizes data types, resolves surrogate keys, cleans categorical fields, and applies BigQuery performance optimizations (**partitioning** and **clustering**).
+### What Happens During Step 5:
+```mermaid
+flowchart TD
+    subgraph Bronze_In["Bronze Source Tables"]
+        B1["`DimCustomer`, `DimGeography`"]
+        B2["`DimProduct`, `DimProductSubcategory`, `DimProductCategory`"]
+        B3["`FactInternetSales`, `FactResellerSales`"]
+        B4["`FactProductInventory`, `FactFinance`"]
+    end
 
-### 8.1 BigQuery Optimization Strategies
+    subgraph Silver_Transform["dbt Silver Transformations"]
+        T1["Clean Names, Map Marital/Gender, Compute Income Tiers"]
+        T2["Denormalize Hierarchy, Calculate Margin %"]
+        T3["Cast Currency to NUMERIC, Parse Dates, Handle Discounts"]
+        T4["Standardize Inventory Balances, Map GL Account Types"]
+    end
+
+    subgraph Silver_Out["Optimized Silver Tables (`adventureworks_silver`)"]
+        O1["`dim_customers`\n(Clustered: geography, education, occupation)"]
+        O2["`dim_products`\n(Clustered: category, subcategory, product_line)"]
+        O3["`fact_internet_sales` / `fact_reseller_sales`\n(Partitioned: order_date MONTH | Clustered: foreign keys)"]
+        O4["`fact_product_inventory`\n(Partitioned: movement_date MONTH | Clustered: product_key)"]
+    end
+
+    B1 --> T1 --> O1
+    B2 --> T2 --> O2
+    B3 --> T3 --> O3
+    B4 --> T4 --> O4
+```
+
+### 10.1 BigQuery Optimization Strategies
 - **Partitioning**: Large fact tables (`fact_internet_sales`, `fact_reseller_sales`, `fact_product_inventory`, `fact_finance_ledger`) are partitioned by date columns (`order_date`, `movement_date`, `entry_date`) using `MONTH` granularity. This limits query scanning costs.
 - **Clustering**: Tables are clustered by frequently filtered foreign keys (`customer_key`, `product_key`, `reseller_key`).
 
-### 8.2 Dimension Models Overview (`models/silver/`)
+### 10.2 Dimension Models Overview (`models/silver/`)
 1. [`dim_customers.sql`](dbt_adventureworks/models/silver/dim_customers.sql): Cleans names, formats marital status and gender, computes income tiers, and joins geography hierarchy. Clustered by `[geography_key, education_level, occupation]`.
 2. [`dim_products.sql`](dbt_adventureworks/models/silver/dim_products.sql): Resolves product subcategories and categories, standardizes margins, calculates standard margin %, and tracks active vs discontinued items.
 3. [`dim_resellers.sql`](dbt_adventureworks/models/silver/dim_resellers.sql): Normalizes business types (Value Added Reseller, Specialty Bike Shop, Warehouse), revenue tiers, and geographical locations.
@@ -336,7 +526,7 @@ The **Silver Layer** standardizes data types, resolves surrogate keys, cleans ca
 6. [`dim_sales_territories.sql`](dbt_adventureworks/models/silver/dim_sales_territories.sql): Regional hierarchy covering North America, Europe, and Pacific.
 7. [`dim_promotions.sql`](dbt_adventureworks/models/silver/dim_promotions.sql): Promotion types, discount percentages, and validity date windows.
 
-### 8.3 Fact Models Overview (`models/silver/`)
+### 10.3 Fact Models Overview (`models/silver/`)
 1. [`fact_internet_sales.sql`](dbt_adventureworks/models/silver/fact_internet_sales.sql): Direct-to-consumer B2C e-commerce orders.
 2. [`fact_reseller_sales.sql`](dbt_adventureworks/models/silver/fact_reseller_sales.sql): B2B distributor and retail channel sales with wholesale discounts and carrier tracking.
 3. [`fact_product_inventory.sql`](dbt_adventureworks/models/silver/fact_product_inventory.sql): Daily balance snapshots (776k+ rows) tracking stock on hand and unit costs.
@@ -345,20 +535,36 @@ The **Silver Layer** standardizes data types, resolves surrogate keys, cleans ca
 
 ---
 
-## 9. Step 6: Building the Gold Layer (Persona-Driven Business Marts)
+## 11. Step 6: Building the Gold Layer (Persona-Driven Business Marts)
 
-The **Gold Layer** contains pre-aggregated, denormalized, and business-focused analytical data marts designed for direct consumption by BI dashboards (Looker, Power BI, Tableau), FP&A teams, and machine learning pipelines.
-
+### What Happens During Step 6:
 ```mermaid
-flowchart LR
-    SilverDims["Silver Dimensions\n(Customers, Products, Dates,\nResellers, Employees, Territories)"]
-    SilverFacts["Silver Facts\n(Internet Sales, Reseller Sales,\nInventory, Finance, Quotas)"]
+flowchart TD
+    subgraph Silver_Layer["Cleaned Silver Layer"]
+        SF1["`fact_internet_sales` (60.4k)"]
+        SF2["`fact_reseller_sales` (60.9k)"]
+        SF3["`fact_product_inventory` (776.3k)"]
+        SF4["`fact_sales_quota` (163)"]
+        SF5["`fact_finance_ledger` (39.4k)"]
+        SD1["`dim_customers` (18.5k)"]
+        SD2["`dim_products` (606)"]
+        SD3["`dim_employees` (296)"]
+        SD4["`dim_dates` (3.7k)"]
+    end
 
-    SilverDims & SilverFacts --> M1["📊 mart_sales_executive_overview\n(Omni-channel revenue, gross profit, margin %, AOV)"]
-    SilverDims & SilverFacts --> M2["👥 mart_customer_360_rfm\n(Recency, Frequency, Monetary segmentation, LTV)"]
-    SilverDims & SilverFacts --> M3["📦 mart_inventory_supply_chain\n(Valuation, stockout risk, reorder alerts)"]
-    SilverDims & SilverFacts --> M4["💼 mart_sales_rep_quota_performance\n(Attainment %, variance, rankings)"]
-    SilverDims & SilverFacts --> M5["💰 mart_finance_pnl_summary\n(P&L statement, Actual vs Budget)"]
+    subgraph Business_Marts["🥇 Persona-Driven Gold Data Marts"]
+        M1["📊 `mart_sales_executive_overview`\n• 121,253 Omni-Channel Rows\n• Unified B2C & B2B Sales\n• Revenue, Gross Profit, Margins, AOV"]
+        M2["👥 `mart_customer_360_rfm`\n• 18,484 Customer Profiles\n• Recency, Frequency, Monetary Scoring\n• Champions, Loyal, At-Risk Segments"]
+        M3["📦 `mart_inventory_supply_chain`\n• 776,286 Daily Inventory Snapshots\n• Valuation ($), Stockout Warning\n• Automated Reorder Trigger Flag"]
+        M4["💼 `mart_sales_rep_quota_performance`\n• 163 Sales Rep Quarterly Records\n• Quota Attainment %, Variance\n• Exceeded, On-Target, Below-Target Tiers"]
+        M5["💰 `mart_finance_pnl_summary`\n• 39,409 General Ledger Postings\n• Actual vs Budget Variance by Account/Dept"]
+    end
+
+    SF1 & SF2 & SD1 & SD2 & SD4 --> M1
+    SF1 & SD1 & SD4 --> M2
+    SF3 & SD2 & SD4 --> M3
+    SF2 & SF4 & SD3 & SD4 --> M4
+    SF5 & SD4 --> M5
 ```
 
 ### Mart 1: Executive Commercial Overview (`mart_sales_executive_overview`)
@@ -395,7 +601,7 @@ flowchart LR
 
 ---
 
-## 10. Step 7: Data Quality Testing & Integrity Assertions
+## 12. Step 7: Data Quality Testing & Integrity Assertions
 
 dbt enables automated testing to guarantee data integrity across surrogate keys, non-null constraints, and referential relationships.
 
@@ -431,7 +637,7 @@ dbt test --profiles-dir .
 
 ---
 
-## 11. Step 8: End-to-End Validation & Reconciliation
+## 13. Step 8: End-to-End Validation & Reconciliation
 
 Run the reconciliation health-check script to verify row counts and data volumes across all three layers of the Medallion Lakehouse:
 
@@ -479,7 +685,7 @@ GCP Project: YOUR_PROJECT_ID
 
 ---
 
-## 12. Step 9: Production CI/CD with GitHub Actions
+## 14. Step 9: Production CI/CD with GitHub Actions
 
 This repository includes a continuous integration pipeline configured at `.github/workflows/ci.yml`.
 
@@ -525,7 +731,7 @@ jobs:
 
 ---
 
-## 13. Troubleshooting & Common Pitfalls
+## 15. Troubleshooting & Common Pitfalls
 
 ### Issue 1: `google.auth.exceptions.DefaultCredentialsError`
 - **Cause**: Application Default Credentials have not been initialized.
@@ -541,7 +747,7 @@ jobs:
 
 ---
 
-## 14. Repository Structure
+## 16. Repository Structure
 
 ```
 adventure-works-medallion-project/
